@@ -299,13 +299,16 @@ module axi_to_detailed_mem #(
         end else if (rd_meta.qos > wr_meta.qos) begin
           meta_sel_d = 1'b0;
         end else if (wr_meta.qos == rd_meta.qos) begin
-          // 1. Prioritize ongoing burst.
+          // 1. Prioritize individual writes over read bursts if the last grant was to a read.
+          if (wr_meta.last && !rd_meta.last && !meta_sel_q) begin
+            meta_sel_d = 1'b1;
+          // 2. Prioritize ongoing burst.
           // Rationale: Stalled bursts create back-pressure or require costly buffers.
-          if (w_cnt_q > '0) begin
+          end else if (w_cnt_q > '0) begin
             meta_sel_d = 1'b1;
           end else if (r_cnt_q > '0) begin
             meta_sel_d = 1'b0;
-          // 2. Otherwise arbitrate round robin to prevent starvation.
+          // 3. Otherwise arbitrate round robin to prevent starvation.
           end else begin
             meta_sel_d = ~meta_sel_q;
           end
@@ -543,6 +546,10 @@ module axi_to_detailed_mem #(
 
   axi_resp_t resp_payload;
 
+  localparam axi_resp_t   RespDefault = axi_resp_t'('0);
+  localparam int unsigned BWidth      = $bits(RespDefault.b);
+  localparam int unsigned RWidth      = $bits(RespDefault.r);
+
   // Compose B responses.
   assign resp_payload.b = '{
     id:   meta_buf.id,
@@ -551,8 +558,8 @@ module axi_to_detailed_mem #(
   };
 
   cc_spill_register #(
-    .data_t ( logic [$bits(axi_resp_o.b)-1:0] ),
-    .Bypass ( !CutResp                        )
+    .data_t ( logic [BWidth-1:0] ),
+    .Bypass ( !CutResp           )
   ) i_b_spill_reg (
     .clk_i,
     .rst_ni,
@@ -575,8 +582,8 @@ module axi_to_detailed_mem #(
   };
 
   cc_spill_register #(
-    .data_t ( logic [$bits(axi_resp_o.r)-1:0] ),
-    .Bypass ( !CutResp                        )
+    .data_t ( logic [RWidth-1:0] ),
+    .Bypass ( !CutResp           )
   ) i_r_spill_reg (
     .clk_i,
     .rst_ni,
