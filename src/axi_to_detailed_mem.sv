@@ -40,10 +40,8 @@ module axi_to_detailed_mem #(
   /// Depth of output fifo/fall_through_register. Increase for asymmetric backpressure (contention) on banks.
   parameter int unsigned OutFifoDepth = 1,
   /// Insert a spill register on the B channel (+1 cycle latency). Cuts the combinational path
-  /// from `b_ready` to `aw_ready`/`w_ready`/`ar_ready`. See #287.
   parameter bit          SpillB       = 1'b0,
   /// Insert a spill register on the R channel (+1 cycle latency). Cuts the combinational path
-  /// from `r_ready` to `aw_ready`/`w_ready`/`ar_ready`. See #287.
   parameter bit          SpillR       = 1'b0,
   /// Dependent parameter, do not override. Memory address type.
   localparam type addr_t     = logic [AddrWidth-1:0],
