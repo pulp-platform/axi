@@ -39,9 +39,12 @@ module axi_to_detailed_mem #(
   parameter bit          HideStrb   = 1'b0,
   /// Depth of output fifo/fall_through_register. Increase for asymmetric backpressure (contention) on banks.
   parameter int unsigned OutFifoDepth = 1,
-  /// Cut the combinational paths from `b_ready`/`r_ready` to `aw_ready`/`w_ready`/`ar_ready`
-  /// with spill registers on the B and R channels (+1 cycle response latency). See #287.
-  parameter bit          CutResp      = 1'b0,
+  /// Insert a spill register on the B channel (+1 cycle latency). Cuts the combinational path
+  /// from `b_ready` to `aw_ready`/`w_ready`/`ar_ready`. See #287.
+  parameter bit          SpillB       = 1'b0,
+  /// Insert a spill register on the R channel (+1 cycle latency). Cuts the combinational path
+  /// from `r_ready` to `aw_ready`/`w_ready`/`ar_ready`. See #287.
+  parameter bit          SpillR       = 1'b0,
   /// Dependent parameter, do not override. Memory address type.
   localparam type addr_t     = logic [AddrWidth-1:0],
   /// Dependent parameter, do not override. Memory data type.
@@ -559,7 +562,7 @@ module axi_to_detailed_mem #(
 
   cc_spill_register #(
     .data_t ( logic [BWidth-1:0] ),
-    .Bypass ( !CutResp           )
+    .Bypass ( !SpillB            )
   ) i_b_spill_reg (
     .clk_i,
     .rst_ni,
@@ -583,7 +586,7 @@ module axi_to_detailed_mem #(
 
   cc_spill_register #(
     .data_t ( logic [RWidth-1:0] ),
-    .Bypass ( !CutResp           )
+    .Bypass ( !SpillR            )
   ) i_r_spill_reg (
     .clk_i,
     .rst_ni,
@@ -660,8 +663,10 @@ module axi_to_detailed_mem_intf #(
   parameter bit          HIDE_STRB      = 1'b0,
   /// Depth of output fifo/fall_through_register. Increase for asymmetric backpressure (contention) on banks.
   parameter int unsigned OUT_FIFO_DEPTH = 32'd1,
-  /// See `axi_to_detailed_mem`, parameter `CutResp`.
-  parameter bit          CUT_RESP       = 1'b0,
+  /// See `axi_to_detailed_mem`, parameter `SpillB`.
+  parameter bit          SPILL_B        = 1'b0,
+  /// See `axi_to_detailed_mem`, parameter `SpillR`.
+  parameter bit          SPILL_R        = 1'b0,
   /// Dependent parameter, do not override. See `axi_to_detailed_mem`, parameter `addr_t`.
   localparam type addr_t     = logic [ADDR_WIDTH-1:0],
   /// Dependent parameter, do not override. See `axi_to_detailed_mem`, parameter `mem_data_t`.
@@ -744,7 +749,8 @@ module axi_to_detailed_mem_intf #(
     .BufDepth     ( BUF_DEPTH      ),
     .HideStrb     ( HIDE_STRB      ),
     .OutFifoDepth ( OUT_FIFO_DEPTH ),
-    .CutResp      ( CUT_RESP       )
+    .SpillB       ( SPILL_B        ),
+    .SpillR       ( SPILL_R        )
   ) i_axi_to_detailed_mem (
     .clk_i,
     .rst_ni,
