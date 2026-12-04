@@ -37,6 +37,10 @@ module axi_to_mem #(
   parameter bit          HideStrb   = 1'b0,
   /// Depth of output fifo/fall_through_register. Increase for asymmetric backpressure (contention) on banks.
   parameter int unsigned OutFifoDepth = 1,
+  /// See `axi_to_detailed_mem`, parameter `SpillB`.
+  parameter bit          SpillB       = 1'b0,
+  /// See `axi_to_detailed_mem`, parameter `SpillR`.
+  parameter bit          SpillR       = 1'b0,
   /// Dependent parameter, do not override. Memory address type.
   localparam type addr_t     = logic [AddrWidth-1:0],
   /// Dependent parameter, do not override. Memory data type.
@@ -85,7 +89,9 @@ module axi_to_mem #(
     .NumBanks     ( NumBanks     ),
     .BufDepth     ( BufDepth     ),
     .HideStrb     ( HideStrb     ),
-    .OutFifoDepth ( OutFifoDepth )
+    .OutFifoDepth ( OutFifoDepth ),
+    .SpillB       ( SpillB       ),
+    .SpillR       ( SpillR       )
   ) i_axi_to_detailed_mem (
     .clk_i,
     .rst_ni,
@@ -135,6 +141,10 @@ module axi_to_mem_intf #(
   parameter bit          HIDE_STRB      = 1'b0,
   /// Depth of output fifo/fall_through_register. Increase for asymmetric backpressure (contention) on banks.
   parameter int unsigned OUT_FIFO_DEPTH = 32'd1,
+  /// See `axi_to_mem`, parameter `SpillB`.
+  parameter bit          SPILL_B        = 1'b0,
+  /// See `axi_to_mem`, parameter `SpillR`.
+  parameter bit          SPILL_R        = 1'b0,
   /// Dependent parameter, do not override. See `axi_to_mem`, parameter `addr_t`.
   localparam type addr_t     = logic [ADDR_WIDTH-1:0],
   /// Dependent parameter, do not override. See `axi_to_mem`, parameter `mem_data_t`.
@@ -193,7 +203,9 @@ module axi_to_mem_intf #(
     .NumBanks     ( NUM_BANKS      ),
     .BufDepth     ( BUF_DEPTH      ),
     .HideStrb     ( HIDE_STRB      ),
-    .OutFifoDepth ( OUT_FIFO_DEPTH )
+    .OutFifoDepth ( OUT_FIFO_DEPTH ),
+    .SpillB       ( SPILL_B        ),
+    .SpillR       ( SPILL_R        )
   ) i_axi_to_mem (
     .clk_i,
     .rst_ni,
