@@ -55,6 +55,7 @@ axi:
     - src/axi_cdc.sv
     - src/axi_demux.sv
     - src/axi_err_slv.sv
+    - src/axi_lite_err_slv.sv
     - src/axi_dw_converter.sv
     - src/axi_from_mem.sv
     - src/axi_id_serialize.sv

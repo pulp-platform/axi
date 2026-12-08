@@ -49,6 +49,7 @@ In addition to the documents linked in the following table, we are setting up [d
 | [`axi_lfsr`](src/axi_lfsr.sv)                               | AXI4-attached LFSR; read returns pseudo-random data, writes are compressed into a checksum.          |                                  |
 | [`axi_lite_demux`](src/axi_lite_demux.sv)                   | Demultiplexes an AXI4-Lite bus from one slave port to multiple master ports.                         | [Doc](doc/axi_lite_demux.md)     |
 | [`axi_lite_dw_converter`](src/axi_lite_dw_converter.sv)     | A data width converter between two AXI-Lite busses                                                   | [Doc][doc.axi_lite_dw_converter] |
+| [`axi_lite_err_slv`](src/axi_lite_err_slv.sv)               | Terminates unmapped AXI4-Lite transactions with a decode or slave error.                           |                                  |
 | [`axi_lite_from_mem`](src/axi_lite_from_mem.sv)             | This module acts like an SRAM and makes AXI4-Lite requests downstream.                               |                                  |
 | [`axi_lite_join`](src/axi_lite_join.sv)                     | A connector that joins two AXI-Lite interfaces.                                                      |                                  |
 | [`axi_lite_lfsr`](src/axi_lite_lfsr.sv)                     | AXI4-Lite-attached LFSR; read returns pseudo-random data, writes are compressed into a checksum.     |                                  |
