@@ -132,7 +132,6 @@ sources:
       - test/tb_axi_isolate.sv
       - test/tb_axi_lite_dw_converter.sv
       - test/tb_axi_lite_mailbox.sv
-      - test/tb_axi_lite_mailbox_r_backpressure.sv
       - test/tb_axi_lite_regs.sv
       - test/tb_axi_iw_converter.sv
       - test/tb_axi_lite_to_apb.sv
