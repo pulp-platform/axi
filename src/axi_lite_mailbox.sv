@@ -358,10 +358,9 @@ module axi_lite_mailbox_slave #(
 
     // Check if there is a pending read request on the slave port.
     if (slv_req_i.ar_valid) begin
-      // set the right read channel output depending on the address decoding
-      if (dec_r_valid) begin
-        // when decode not valid, send the default slaveerror
-        // read the right register when the transfer happens and decode is valid
+      // Apply read side effects only when AR can complete and the response
+      // can enter the R spill register. An undecoded read has no side effects.
+      if (r_ready && dec_r_valid) begin
         unique case (reg_e'(r_reg_idx))
           MBOXW: r_chan = '{data: data_t'( 32'hFEEDC0DE ), resp: axi_pkg::RESP_OKAY};
           MBOXR: begin
