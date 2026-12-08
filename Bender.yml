@@ -131,6 +131,7 @@ sources:
       - test/tb_axi_fifo.sv
       - test/tb_axi_isolate.sv
       - test/tb_axi_lite_dw_converter.sv
+      - test/tb_axi_lite_from_mem_ordering.sv
       - test/tb_axi_lite_mailbox.sv
       - test/tb_axi_lite_regs.sv
       - test/tb_axi_iw_converter.sv
