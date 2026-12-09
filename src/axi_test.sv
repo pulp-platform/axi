@@ -835,18 +835,28 @@ package axi_test;
       max_cprob = traffic_shape[$].cprob;
     endfunction : add_traffic_shaping_with_size
 
+    function automatic addr_t rand_addr(input addr_t begin_addr, end_addr,
+                                        input int unsigned n_bytes);
+      automatic addr_t r = '0;
+      automatic addr_t span;
+      assert (end_addr >= begin_addr && end_addr - begin_addr >= n_bytes) else
+        $error("rand_addr: %0d bytes do not fit in [%0h, %0h]!", n_bytes, begin_addr, end_addr);
+      span = end_addr - begin_addr - n_bytes;
+      repeat (($bits(addr_t) + 31) / 32) r = (r << 32) | $urandom();
+      if (span == '1) return r;
+      return begin_addr + r % (span + 1);
+    endfunction
+
     /// Cache-Partition
     // This function is used to generate a random PatID every time send a 
     // burst of R/W requests down to the cache. Therefore, within one test,
     // its PatID will be fixed and we can call multiple tests to test the 
     // partition functionalities. 
     function user_t rand_user(input int unsigned user_range, input logic user_rand);
-      static logic rand_success;
       automatic user_t user;
       if (user_rand) begin
-        rand_success = std::randomize(user) with {
-          user >= 0; user < user_range;
-        }; assert(rand_success);
+        assert (user_range > 0) else $error("rand_user: user_range must be > 0!");
+        user = user_t'($urandom_range(user_range - 1, 0));
       end else begin
         user = '0;
       end
@@ -878,24 +888,19 @@ package axi_test;
         };
       end else begin
         // Randomly pick a memory region
-        rand_success = std::randomize(mem_region_idx) with {
-          mem_region_idx < mem_map.size();
-        }; assert(rand_success);
+        mem_region_idx = $urandom_range(mem_map.size() - 1, 0);
         mem_region = mem_map[mem_region_idx];
       end
 
       // Randomly pick burst type.
-      rand_success = std::randomize(burst) with {
-        burst inside {this.allowed_bursts};
-      }; assert(rand_success);
+      burst = this.allowed_bursts[$urandom_range(this.allowed_bursts.size() - 1, 0)];
       ax_beat.ax_burst = burst;
       // Determine memory type.
       ax_beat.ax_cache = is_read ? axi_pkg::get_arcache(mem_region.mem_type) : axi_pkg::get_awcache(mem_region.mem_type);
       // Randomize beat size.
       if (TRAFFIC_SHAPING) begin
-        rand_success = std::randomize(cprob) with {
-          cprob >= 0; cprob < max_cprob;
-        }; assert(rand_success);
+        assert (max_cprob > 0) else $error("new_rand_burst: max_cprob must be > 0!");
+        cprob = $urandom_range(max_cprob - 1, 0);
 
         for (int i = 0; i < traffic_shape.size(); i++)
           if (traffic_shape[i].cprob > cprob) begin
@@ -910,10 +915,13 @@ package axi_test;
         // Randomize address.  Make sure that the burst does not cross a 4KiB boundary.
         forever begin
           if(size==-1) begin
-             rand_success = std::randomize(size) with {
-               2**size <= AXI_STRB_WIDTH;
-               2**size <= len;
-             }; assert(rand_success);
+             automatic int unsigned max_size_strb = $clog2(AXI_STRB_WIDTH);
+             automatic int unsigned max_size_len;
+             automatic int unsigned max_size;
+             assert (len > 0) else $error("new_rand_burst: len must be > 0!");
+             max_size_len = $clog2(len + 1) - 1;
+             max_size     = (max_size_strb < max_size_len) ? max_size_strb : max_size_len;
+             size         = size_t'($urandom_range(max_size, 0));
              ax_beat.ax_size = size;
              ax_beat.ax_len = ((len + (1 << size) - 1) >> size) - 1;
           end else begin
@@ -921,11 +929,7 @@ package axi_test;
              ax_beat.ax_len = len;
           end
 
-          rand_success = std::randomize(addr) with {
-            addr >= mem_region.addr_begin;
-            addr <= mem_region.addr_end;
-            addr + len <= mem_region.addr_end;
-          }; assert(rand_success);
+          addr = rand_addr(mem_region.addr_begin, mem_region.addr_end, len);
 
           if (axi_pkg::beat_addr(addr, ax_beat.ax_size, ax_beat.ax_len, ax_beat.ax_burst, 0) >> 12 ==
               axi_pkg::beat_addr(addr, ax_beat.ax_size, ax_beat.ax_len, ax_beat.ax_burst, ax_beat.ax_len) >> 12) begin
@@ -936,23 +940,21 @@ package axi_test;
         // Randomize address.  Make sure that the burst does not cross a 4KiB boundary.
         forever begin
           // Randomize burst length.
-          rand_success = std::randomize(len) with {
-            len <= this.max_len;
-            (ax_beat.ax_burst == BURST_WRAP) ->
-                len inside {len_t'(1), len_t'(3), len_t'(7), len_t'(15)};
-          }; assert(rand_success);
-          rand_success = std::randomize(size) with {
-            2**size <= AXI_STRB_WIDTH;
-          }; assert(rand_success);
+          if (ax_beat.ax_burst == BURST_WRAP) begin
+            automatic len_t wrap_lens[$] = {len_t'(1), len_t'(3), len_t'(7), len_t'(15)};
+            wrap_lens = wrap_lens.find(l) with (l <= this.max_len);
+            assert (wrap_lens.size() > 0) else
+              $error("new_rand_burst: max_len too small for WRAP!");
+            len = wrap_lens[$urandom_range(wrap_lens.size() - 1, 0)];
+          end else begin
+            len = len_t'($urandom_range(this.max_len, 0));
+          end
+          size = size_t'($urandom_range($clog2(AXI_STRB_WIDTH), 0));
           ax_beat.ax_size = size;
           ax_beat.ax_len = len;
 
           // Randomize address
-          rand_success = std::randomize(addr) with {
-            addr >= mem_region.addr_begin;
-            addr <= mem_region.addr_end;
-            addr + ((len + 1) << size) <= mem_region.addr_end;
-          }; assert(rand_success);
+          addr = rand_addr(mem_region.addr_begin, mem_region.addr_end, (len + 1) << size);
 
           if (axi_pkg::beat_addr(addr, ax_beat.ax_size, ax_beat.ax_len, ax_beat.ax_burst, 0) >> 12 ==
               axi_pkg::beat_addr(addr, ax_beat.ax_size, ax_beat.ax_len, ax_beat.ax_burst, ax_beat.ax_len) >> 12) begin
@@ -973,7 +975,6 @@ package axi_test;
     endfunction
 
     task rand_atop_burst(inout ax_beat_t beat, input user_t user);
-      automatic logic rand_success;
       forever begin
         beat.ax_atop[5:4] = $random();
         if (beat.ax_atop[5:4] != 2'b00 && !AXI_BURST_INCR) begin
@@ -1002,9 +1003,7 @@ package axi_test;
             if (beat.ax_atop == axi_pkg::ATOP_ATOMICCMP) begin
               // Total data transferred in burst can be 2, 4, 8, 16, or 32 B.
               automatic int unsigned log_bytes;
-              rand_success = std::randomize(log_bytes) with {
-                log_bytes > 0; 2**log_bytes <= 32;
-              }; assert(rand_success);
+              log_bytes = $urandom_range(5, 1);
               bytes = 2**log_bytes;
             end else begin
               // Total data transferred in burst can be 1, 2, 4, or 8 B.
@@ -1012,7 +1011,7 @@ package axi_test;
                 bytes = AXI_STRB_WIDTH;
               end else begin
                 automatic int unsigned log_bytes;
-                rand_success = std::randomize(log_bytes); assert(rand_success);
+                log_bytes = $urandom();
                 log_bytes = log_bytes % (4 - $clog2(AXI_STRB_WIDTH)) - $clog2(AXI_STRB_WIDTH);
                 bytes = 2**log_bytes;
               end
@@ -1054,24 +1053,21 @@ package axi_test;
       forever begin
         ar_beat.ax_lock = $random();
         if (ar_beat.ax_lock) begin
-          automatic logic rand_success;
           automatic int unsigned n_bytes;
           automatic size_t size;
           automatic addr_t addr_mask;
           // In an exclusive burst, the number of bytes to be transferred must be a power of 2, i.e.,
           // 1, 2, 4, 8, 16, 32, 64, or 128 bytes, and the burst length must not exceed 16 transfers.
           int unsigned ul = (AXI_STRB_WIDTH < 8) ? 4 + $clog2(AXI_STRB_WIDTH) : 7;
-          rand_success = std::randomize(n_bytes) with {
-            n_bytes >= 1;
-            n_bytes <= ul;
-          }; assert(rand_success);
-          n_bytes = 2**n_bytes;
-          rand_success = std::randomize(size) with {
-            size >= 0;
-            2**size <= n_bytes;
-            2**size <= AXI_STRB_WIDTH;
-            n_bytes / 2**size <= 16;
-          }; assert(rand_success);
+          automatic int unsigned log_strb = $clog2(AXI_STRB_WIDTH);
+          automatic int unsigned log_n_bytes;
+          automatic int unsigned min_size;
+          automatic int unsigned max_size;
+          log_n_bytes = $urandom_range(ul, 1);
+          n_bytes     = 2**log_n_bytes;
+          min_size    = (log_n_bytes > 4) ? log_n_bytes - 4 : 0;
+          max_size    = (log_n_bytes < log_strb) ? log_n_bytes : log_strb;
+          size        = size_t'($urandom_range(max_size, min_size));
           ar_beat.ax_size = size;
           ar_beat.ax_len = n_bytes / 2**size;
           // The address must be aligned to the total number of bytes in the burst.
@@ -1091,7 +1087,9 @@ package axi_test;
     // `this.drv.axi.clk_i` as `clk` argument. What is the syntax for getting an assignable
     // reference?
     task automatic rand_wait(input int unsigned min, max);
-      int unsigned cycles = $urandom_range(max, min);
+      int unsigned cycles;
+      assert (min <= max) else $error("rand_wait: min (%0d) > max (%0d)!", min, max);
+      cycles = $urandom_range(max, min);
       repeat (cycles) @(posedge this.drv.axi.clk_i);
     endtask
 
@@ -1380,7 +1378,9 @@ package axi_test;
     // TODO: The `rand_wait` task exists in `rand_verif_pkg`, but that task cannot be called with
     // `this.drv.axi.clk_i` as `clk` argument.  What is the syntax getting an assignable reference?
     task automatic rand_wait(input int unsigned min, max);
-      int unsigned cycles = $urandom_range(max, min);
+      int unsigned cycles;
+      assert (min <= max) else $error("rand_wait: min (%0d) > max (%0d)!", min, max);
+      cycles = $urandom_range(max, min);
       repeat (cycles) @(posedge this.drv.axi.clk_i);
     endtask
 
@@ -1594,7 +1594,9 @@ package axi_test;
     endfunction
 
     task automatic rand_wait(input int unsigned min, max);
-      int unsigned cycles = $urandom_range(max, min);
+      int unsigned cycles;
+      assert (min <= max) else $error("rand_wait: min (%0d) > max (%0d)!", min, max);
+      cycles = $urandom_range(max, min);
       repeat (cycles) @(posedge this.drv.axi.clk_i);
     endtask
 
@@ -1752,7 +1754,9 @@ package axi_test;
     endfunction
 
     task automatic rand_wait(input int unsigned min, max);
-      int unsigned cycles = $urandom_range(max, min);
+      int unsigned cycles;
+      assert (min <= max) else $error("rand_wait: min (%0d) > max (%0d)!", min, max);
+      cycles = $urandom_range(max, min);
       repeat (cycles) @(posedge this.drv.axi.clk_i);
     endtask
 
