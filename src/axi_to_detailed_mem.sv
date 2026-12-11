@@ -171,6 +171,22 @@ module axi_to_detailed_mem #(
                     axi_resp_o.b_valid | axi_resp_o.r_valid |
                     (r_cnt_q > 0) | (w_cnt_q > 0);
 
+  localparam int unsigned ByteIndexMask = DataWidth/8 - 1;
+  localparam int unsigned ByteIndexWidth = DataWidth > 8 ? $clog2(DataWidth/8) : 1;
+
+  function automatic axi_strb_t read_strobe(addr_t addr, axi_pkg::size_t size);
+    logic [ByteIndexWidth-1:0] lower_byte, upper_byte;
+    axi_strb_t strb;
+
+    // For an unaligned first beat, stop at the end of the aligned transfer.
+    lower_byte = ByteIndexWidth'(addr & addr_t'(ByteIndexMask));
+    upper_byte = lower_byte | ByteIndexWidth'(axi_pkg::num_bytes(size) - 16'd1);
+    for (int unsigned i = 0; i < DataWidth/8; i++) begin
+      strb[i] = (ByteIndexWidth'(i) >= lower_byte) && (ByteIndexWidth'(i) <= upper_byte);
+    end
+    return strb;
+  endfunction
+
   // Handle reads.
   always_comb begin
     // Default assignments
@@ -184,6 +200,7 @@ module axi_to_detailed_mem #(
       rd_meta_d.last = (r_cnt_q == 8'd1);
       rd_meta        = rd_meta_d;
       rd_meta.addr   = rd_meta_q.addr + axi_pkg::num_bytes(rd_meta_q.size);
+      rd_meta.strb   = read_strobe(rd_meta.addr, rd_meta.size);
       rd_valid       = 1'b1;
       if (rd_ready) begin
         r_cnt_d--;
@@ -208,6 +225,7 @@ module axi_to_detailed_mem #(
       };
       rd_meta      = rd_meta_d;
       rd_meta.addr = addr_t'(axi_req_i.ar.addr);
+      rd_meta.strb = read_strobe(rd_meta.addr, rd_meta.size);
       rd_valid     = 1'b1;
       if (rd_ready) begin
         r_cnt_d             = axi_req_i.ar.len;
@@ -379,7 +397,7 @@ module axi_to_detailed_mem #(
     addr:   meta.addr,
     atop:   meta.atop,
     lock:   meta.lock,
-    strb:   axi_req_i.w.strb,
+    strb:   meta.strb,
     wdata:  axi_req_i.w.data,
     we:     meta.write,
     id:     meta.id,
