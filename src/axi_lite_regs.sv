@@ -40,7 +40,8 @@
 ///
 /// When one or multiple bytes in a write transaction are read-only, they are not modified.  A write
 /// transaction is responded with `OKAY` if it wrote at least one byte.  Write transactions / that
-/// have `wstrb` set *only* for read-only bytes are responded with `SLVERR`.
+/// have `wstrb` set *only* for read-only bytes are responded with `SLVERR`.  Write transactions
+/// that have no `wstrb` set are responded with `OKAY`.
 ///
 /// This read-only mechanism can be used to expose constants (lookup-table data) as follows.
 ///
@@ -206,7 +207,7 @@ module axi_lite_regs #(
   // Only assert the loaded flag if there could be a load conflict between a strobe and load
   // signal.
   assign chunk_loaded = |(load & axi_req_i.w.strb);
-  assign chunk_ro     = &read_only;
+  assign chunk_ro     = (|axi_req_i.w.strb) & ~(|(axi_req_i.w.strb & ~read_only));
 
 
   // Register write logic.
