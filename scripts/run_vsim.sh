@@ -247,6 +247,14 @@ exec_test() {
                 done
             done
             ;;
+        axi_to_detailed_mem)
+            for HIDE_STRB in 0 1; do
+                for SPILL_B in 0 1; do
+                    call_vsim tb_axi_to_detailed_mem \
+                        -gTbHideStrb=$HIDE_STRB -gTbSpillB=$SPILL_B -t 1ns
+                done
+            done
+            ;;
         axi_to_mem_banked)
             for MEM_LAT in 1 2; do
                 for BANK_FACTOR in 1 2; do
