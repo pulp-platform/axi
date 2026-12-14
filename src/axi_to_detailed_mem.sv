@@ -522,25 +522,32 @@ module axi_to_detailed_mem #(
 
   logic collect_b_err_d, collect_b_err_q;
   logic collect_b_exokay_d, collect_b_exokay_q;
-  logic next_collect_b_err, next_collect_b_exokay;
+  logic collect_b_strb_d, collect_b_strb_q;
+  logic next_collect_b_err, next_collect_b_exokay, next_collect_b_strb;
 
   // Accumulate write errors for single B response
   // To ensure correct propagation, `err` is grouped with `OR` and `exokay` is grouped with `AND`.
   assign next_collect_b_err = collect_b_err_q | resp_b_err;
   assign next_collect_b_exokay = collect_b_exokay_q & resp_b_exokay;
+  // Empty beats are neutral in the AND above, but at least one bank must have
+  // been strobed in the burst for a write to return EXOKAY.
+  assign next_collect_b_strb = collect_b_strb_q | (|meta_buf_bank_strb);
 
   always_comb begin
     // By default we keep the previous value
     collect_b_err_d = collect_b_err_q;
     collect_b_exokay_d = collect_b_exokay_q;
+    collect_b_strb_d = collect_b_strb_q;
     // If the buffer is properly popped
     if (sel_buf_valid && sel_buf_ready) begin
       if (meta_buf.write && meta_buf.last) begin
         collect_b_err_d = 1'b0;
         collect_b_exokay_d = 1'b1;
+        collect_b_strb_d = 1'b0;
       end else if (meta_buf.write) begin
         collect_b_err_d = next_collect_b_err;
         collect_b_exokay_d = next_collect_b_exokay;
+        collect_b_strb_d = next_collect_b_strb;
       end
     end
   end
@@ -554,7 +561,9 @@ module axi_to_detailed_mem #(
   // Compose B responses.
   assign resp_payload.b = '{
     id:   meta_buf.id,
-    resp: next_collect_b_err ? axi_pkg::RESP_SLVERR : next_collect_b_exokay ? axi_pkg::RESP_EXOKAY : axi_pkg::RESP_OKAY,
+    resp: next_collect_b_err ? axi_pkg::RESP_SLVERR :
+          (next_collect_b_exokay && next_collect_b_strb) ? axi_pkg::RESP_EXOKAY :
+          axi_pkg::RESP_OKAY,
     user: '0
   };
 
@@ -606,6 +615,7 @@ module axi_to_detailed_mem #(
   `FF(w_cnt_q, w_cnt_d, '0, clk_i, rst_ni)
   `FF(collect_b_err_q, collect_b_err_d, '0, clk_i, rst_ni)
   `FF(collect_b_exokay_q, collect_b_exokay_d, 1'b1, clk_i, rst_ni)
+  `FF(collect_b_strb_q, collect_b_strb_d, 1'b0, clk_i, rst_ni)
 
   // Assertions
   // pragma translate_off

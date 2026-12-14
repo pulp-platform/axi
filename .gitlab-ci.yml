@@ -130,6 +130,7 @@ run_vsim:
           - axi_serializer
           - axi_sim_mem
           - axi_to_apb
+          - axi_to_detailed_mem
 
 # Modules that pull in shared submodules keep explicit additional dependencies
 # to avoid missing a rerun when a shared submodule changes.
