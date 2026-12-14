@@ -161,6 +161,24 @@ module tb_axi_lite_to_apb #(
     end
   end
 
+  // AXI4-Lite responses must follow the request handshake (AXI A3.3.1)
+  int unsigned no_aw, no_b, no_ar, no_r;
+  always_ff @(posedge clk or negedge rst_n) begin : proc_check_resp_order
+    if (!rst_n) begin
+      no_aw <= '0;
+      no_b  <= '0;
+      no_ar <= '0;
+      no_r  <= '0;
+    end else begin
+      if (axi_resp.b_valid && (no_b >= no_aw)) $error("B valid before the write was accepted");
+      if (axi_resp.r_valid && (no_r >= no_ar)) $error("R valid before the read was accepted");
+      no_aw <= no_aw + (axi_req.aw_valid  && axi_resp.aw_ready);
+      no_b  <= no_b  + (axi_resp.b_valid  && axi_req.b_ready);
+      no_ar <= no_ar + (axi_req.ar_valid  && axi_resp.ar_ready);
+      no_r  <= no_r  + (axi_resp.r_valid  && axi_req.r_ready);
+    end
+  end
+
   initial begin : proc_sim_stop
     @(posedge rst_n);
     wait (end_of_sim);

@@ -261,6 +261,7 @@ module axi_lite_to_apb #(
   // APB access state machine
   apb_state_e apb_state_q, apb_state_d;
   logic       apb_update;
+  logic       err_q, err_d;
   // output of address decoder to determine PSELx signal
   logic     apb_dec_valid;
   sel_idx_t apb_sel_idx;
@@ -290,6 +291,7 @@ module axi_lite_to_apb #(
     apb_wresp_valid = 1'b0;
     apb_rresp       = '{data: data_t'(32'hDEA110C8), resp: axi_pkg::RESP_SLVERR};
     apb_rresp_valid = 1'b0;
+    err_d           = 1'b0;
 
     unique case (apb_state_q)
       Setup: begin
@@ -314,13 +316,16 @@ module axi_lite_to_apb #(
             apb_update  = 1'b1;
           end else begin
             // decode error, generate error and do not generate APB request, pop it
-            apb_req_ready = 1'b1;
+            // Without a pipeline register the request is still in its handshake cycle here, so
+            // hold it for one cycle to not respond before the handshake (AXI A3.3.1).
+            apb_req_ready = PipelineRequest | PipelineResponse | err_q;
+            err_d         = ~apb_req_ready;
             if (apb_req.write) begin
               apb_wresp       = ~(|apb_req.strb) ? axi_pkg::RESP_OKAY : axi_pkg::RESP_DECERR;
-              apb_wresp_valid = 1'b1;
+              apb_wresp_valid = apb_req_ready;
             end else begin
               apb_rresp.resp  = axi_pkg::RESP_DECERR;
-              apb_rresp_valid = 1'b1;
+              apb_rresp_valid = apb_req_ready;
             end
           end
         end
@@ -361,6 +366,7 @@ module axi_lite_to_apb #(
   end
 
   `FFL(apb_state_q, apb_state_d, apb_update, Setup, clk_i, rst_ni)
+  `FF(err_q, err_d, 1'b0, clk_i, rst_ni)
 
   // parameter check
   // pragma translate_off
