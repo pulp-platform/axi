@@ -25,12 +25,12 @@
 ///
 /// ## Address Map
 ///
-/// The address range covered by this module is defined by `RegNumBytes`.  The base address of this
-/// module *must* be aligned to `RegNumBytes`.  The first byte is accessible at offset `0`, the last
-/// byte is accessible at offset `RegNumBytes-1`.  The slice `[$clog2(RegNumBytes)-1:0]` of a given
-/// address is used to decode the accessed byte within this module.  Address bits outside that slice
-/// are ignored.  Accesses to addresses within the slice but with an offset above the last byte are
-/// responded with `SLVERR`.
+/// The address range covered by this module is defined by `RegNumBytes`.  Let `AddrWidth` be the
+/// larger of `$clog2(RegNumBytes)+1` and `2`.  The base address of this module *must* be aligned to
+/// `2**AddrWidth`.  The first byte is accessible at offset `0`, the last byte is accessible at
+/// offset `RegNumBytes-1`.  The slice `[AddrWidth-1:0]` of a given address is used to decode the
+/// accessed byte within this module.  Address bits outside that slice are ignored.  Accesses to
+/// addresses within the slice but with an offset above the last byte are responded with `SLVERR`.
 ///
 /// ## Read-Only Bytes
 ///
@@ -40,7 +40,8 @@
 ///
 /// When one or multiple bytes in a write transaction are read-only, they are not modified.  A write
 /// transaction is responded with `OKAY` if it wrote at least one byte.  Write transactions / that
-/// have `wstrb` set *only* for read-only bytes are responded with `SLVERR`.
+/// have `wstrb` set *only* for read-only bytes are responded with `SLVERR`.  Write transactions
+/// that have no `wstrb` set are responded with `OKAY`.
 ///
 /// This read-only mechanism can be used to expose constants (lookup-table data) as follows.
 ///
@@ -62,7 +63,7 @@ module axi_lite_regs #(
   parameter int unsigned RegNumBytes = 32'd0,
   /// Address width of the AXI4-Lite port.
   ///
-  /// The minimum value of this parameter is `$clog2(RegNumBytes)`.
+  /// The minimum value of this parameter is the larger of `$clog2(RegNumBytes)+1` and `2`.
   parameter int unsigned AxiAddrWidth = 32'd0,
   /// Data width of the AXI4-Lite port.
   parameter int unsigned AxiDataWidth = 32'd0,
@@ -206,7 +207,7 @@ module axi_lite_regs #(
   // Only assert the loaded flag if there could be a load conflict between a strobe and load
   // signal.
   assign chunk_loaded = |(load & axi_req_i.w.strb);
-  assign chunk_ro     = &read_only;
+  assign chunk_ro     = (|axi_req_i.w.strb) & ~(|(axi_req_i.w.strb & ~read_only));
 
 
   // Register write logic.

@@ -226,7 +226,7 @@ module tb_axi_lite_regs #(
             >> $clog2(AxiStrbWidth) << $clog2(AxiStrbWidth));
         automatic axi_pkg::resp_t exp_b_resp = (aw_idx < TbRegNumBytes) ?
             axi_pkg::RESP_OKAY : axi_pkg::RESP_SLVERR;
-        automatic bit all_ro = 1'b1;
+        automatic bit all_ro = |master.w_strb;
         // check for errors from wrong access protection
         if (TbPrivProtOnly && !master.aw_prot[0]) begin
           exp_b_resp = axi_pkg::RESP_SLVERR;
@@ -234,9 +234,9 @@ module tb_axi_lite_regs #(
         if (TbSecuProtOnly && !master.aw_prot[1]) begin
           exp_b_resp = axi_pkg::RESP_SLVERR;
         end
-        // Check if all accesses bytes are read only
+        // Check if all strobed bytes are read only
         for (int unsigned i = 0; i < AxiStrbWidth; i++) begin
-          if (!TbAxiReadOnly[aw_idx+i]) begin
+          if (master.w_strb[i] && (aw_idx+i) < TbRegNumBytes && !TbAxiReadOnly[aw_idx+i]) begin
             all_ro = 1'b0;
           end
         end
