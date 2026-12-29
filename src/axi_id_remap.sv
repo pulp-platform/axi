@@ -133,6 +133,8 @@ module axi_id_remap #(
   typedef logic [AxiSlvPortIdWidth-1:0]     id_inp_t;
   typedef logic [IdxWidth-1:0]              idx_t;
   field_t   wr_free,          rd_free,          both_free;
+  field_t   atop_d,           atop_q,           atop_reserved;
+  logic     is_atop,          atop_has_r;
   id_inp_t                    rd_push_inp_id;
   idx_t     wr_free_oup_id,   rd_free_oup_id,   both_free_oup_id,
             wr_push_oup_id,   rd_push_oup_id,
@@ -149,6 +151,7 @@ module axi_id_remap #(
   ) i_wr_table (
     .clk_i,
     .rst_ni,
+    .reserved_i      ( atop_reserved                           ),
     .free_o          ( wr_free                                 ),
     .free_oup_id_o   ( wr_free_oup_id                          ),
     .full_o          ( wr_full                                 ),
@@ -170,6 +173,7 @@ module axi_id_remap #(
   ) i_rd_table (
     .clk_i,
     .rst_ni,
+    .reserved_i       ( atop_reserved                                                ),
     .free_o           ( rd_free                                                      ),
     .free_oup_id_o    ( rd_free_oup_id                                               ),
     .full_o           ( rd_full                                                      ),
@@ -185,6 +189,20 @@ module axi_id_remap #(
     .pop_inp_id_o     ( slv_resp_o.r.id                                              )
   );
   assign both_free = wr_free & rd_free;
+
+  // An ATOP owns its ID in both directions until all of its responses have been
+  // accepted. AtomicStore only has a B response, and B and R can arrive in either order.
+  assign is_atop = slv_req_i.aw.atop[5:4] != axi_pkg::ATOP_NONE;
+  assign atop_has_r = slv_req_i.aw.atop[axi_pkg::ATOP_R_RESP];
+  assign atop_reserved = atop_q & ~both_free;
+  always_comb begin
+    atop_d = atop_reserved;
+    if (wr_push && is_atop) begin
+      atop_d[wr_push_oup_id] = 1'b1;
+    end
+  end
+  `FF(atop_q, atop_d, '0, clk_i, rst_ni)
+
   cc_lzc #(
     .Width ( AxiSlvPortMaxUniqIds          ),
     .Mode  ( cc_pkg::LZC_TRAILING_ZERO_CNT )
@@ -237,9 +255,7 @@ module axi_id_remap #(
 
         // Writes
         if (slv_req_i.aw_valid) begin
-          // If this is not an ATOP that gives rise to an R response, we can handle it in isolation
-          // on the write direction.
-          if (!slv_req_i.aw.atop[axi_pkg::ATOP_R_RESP]) begin
+          if (!is_atop) begin
             // If a burst with the same input ID is already in flight or there are free output IDs:
             if ((wr_exists && !wr_exists_full) || (!wr_exists && !wr_full)) begin
               // Determine the output ID: if another in-flight burst had the same input ID, we must
@@ -249,25 +265,30 @@ module axi_id_remap #(
               mst_req_o.aw_valid = 1'b1;
               wr_push            = 1'b1;
             end
-          // If this is an ATOP that gives rise to an R response, we must remap to an ID that is
-          // free on both read and write direction and push also to the read table.
-          // Only allowed if AR does not have arbitration priority
+          // An AtomicStore can issue alongside an AR using a different output ID.
+          end else if (!atop_has_r && (|both_free) &&
+                       (!mst_req_o.ar_valid || rd_push_oup_id != both_free_oup_id)) begin
+            wr_push_oup_id     = both_free_oup_id;
+            mst_req_o.aw_valid = 1'b1;
+            wr_push            = 1'b1;
+          // Otherwise the ATOP competes with AR for the ID or the read table push port.
           end else if (!(ar_prio_q && mst_req_o.ar_valid)) begin
-            // Give AR priority in the next cycle (so ATOPs cannot infinitely preempt ARs)
-            // iff AR is waiting.
-            ar_prio_d = mst_req_o.ar_valid & (|both_free);
+            // Keep a preempted AR's priority until it handshakes, even while all IDs are busy.
+            if (mst_req_o.ar_valid && (|both_free)) begin
+              ar_prio_d = 1'b1;
+            end
             // Nullify a potential AR at our output.  This is legal in this state.
             mst_req_o.ar_valid  = 1'b0;
             slv_resp_o.ar_ready = 1'b0;
             rd_push             = 1'b0;
-            if ((|both_free)) begin
+            if (|both_free) begin
               // Use an output ID that is free in both directions.
               wr_push_oup_id = both_free_oup_id;
               rd_push_inp_id = slv_req_i.aw.id;
               rd_push_oup_id = both_free_oup_id;
-              // Forward the AW and push a new entry to both tables.
+              // Only ATOPs with an R response need a read table entry.
               mst_req_o.aw_valid = 1'b1;
-              rd_push            = 1'b1;
+              rd_push            = atop_has_r;
               wr_push            = 1'b1;
             end
           end
@@ -305,9 +326,7 @@ module axi_id_remap #(
       HoldAR: begin
         // Writes
         if (slv_req_i.aw_valid) begin
-          // If this is not an ATOP that gives rise to an R response, we can handle it in isolation
-          // on the write direction.
-          if (!slv_req_i.aw.atop[axi_pkg::ATOP_R_RESP]) begin
+          if (!is_atop) begin
             // If a burst with the same input ID is already in flight or there are free output IDs:
             if ((wr_exists && !wr_exists_full) || (!wr_exists && !wr_full)) begin
               // Determine the output ID: if another in-flight burst had the same input ID, we must
@@ -317,9 +336,11 @@ module axi_id_remap #(
               mst_req_o.aw_valid = 1'b1;
               wr_push            = 1'b1;
             end
-            // If this is an ATOP that gives rise to an R response, we must remap to an ID that is
-            // free on both read and write direction and push also to the read table.
-            // Not allowed when waiting for AR handshake (could be optimized as AR already reserved ID)
+          // The held AR has already reserved its ID. AtomicStore needs no read table push.
+          end else if (!atop_has_r && (|both_free)) begin
+            wr_push_oup_id     = both_free_oup_id;
+            mst_req_o.aw_valid = 1'b1;
+            wr_push            = 1'b1;
           end
         end
 
@@ -352,7 +373,7 @@ module axi_id_remap #(
 
       HoldAW: begin
         // Reads
-        if (!slv_req_i.aw.atop[axi_pkg::ATOP_R_RESP] && slv_req_i.ar_valid) begin
+        if (!atop_has_r && slv_req_i.ar_valid) begin
           // If a burst with the same input ID is already in flight or there are free output IDs:
           if ((rd_exists && !rd_exists_full) || (!rd_exists && !rd_full)) begin
             // Determine the output ID: if another in-flight burst had the same input ID, we must
@@ -468,6 +489,11 @@ module axi_id_remap #(
       |=> mst_req_o.ar_valid && $stable(mst_req_o.ar.id));
   assert property (@(posedge clk_i) mst_req_o.aw_valid && !mst_resp_i.aw_ready
       |=> mst_req_o.aw_valid && $stable(mst_req_o.aw.id));
+  assert property (@(posedge clk_i) wr_push && is_atop |-> both_free[wr_push_oup_id]);
+  assert property (@(posedge clk_i) wr_push && is_atop && !atop_has_r && rd_push
+      |-> wr_push_oup_id != rd_push_oup_id);
+  assert property (@(posedge clk_i) wr_push |-> !atop_reserved[wr_push_oup_id]);
+  assert property (@(posedge clk_i) rd_push |-> !atop_reserved[rd_push_oup_id]);
   `endif
   `endif
   // pragma translate_on
@@ -516,11 +542,13 @@ module axi_id_remap_table #(
   /// Asynchronous reset, active low
   input  logic    rst_ni,
 
-  /// One bit per table entry / output ID that indicates whether the entry is free.
+  /// Output IDs reserved by ATOPs, excluded from new allocations.
+  input  field_t  reserved_i,
+  /// Empty entries in this direction, independent of reservations.
   output field_t  free_o,
   /// Lowest free output ID.  Only valid if the table is not full (i.e., `!full_o`).
   output idx_t    free_oup_id_o,
-  /// Indicates whether the table is full.
+  /// Indicates whether all entries are occupied or reserved.
   output logic    full_o,
 
   /// Push an input/output ID pair to the table.
@@ -573,9 +601,9 @@ module axi_id_remap_table #(
     .Width ( MaxUniqInpIds                 ),
     .Mode  ( cc_pkg::LZC_TRAILING_ZERO_CNT )
   ) i_lzc_free (
-    .in_i    ( free_o        ),
-    .cnt_o   ( free_oup_id_o ),
-    .empty_o ( full_o        )
+    .in_i    ( free_o & ~reserved_i ),
+    .cnt_o   ( free_oup_id_o        ),
+    .empty_o ( full_o               )
   );
 
   // Determine the input ID for a given output ID.
