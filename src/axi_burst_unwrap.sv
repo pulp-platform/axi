@@ -467,7 +467,7 @@ module axi_burst_unwrap_ax_chan #(
 
   chan_t ax_d, ax_q;
 
-  logic [10:0]          container_size;
+  logic [11:0]          container_size; // At most 16 beats * 128 bytes = 2048 bytes
   logic [AddrWidth-1:0] wrap_boundary;
 
   // The total size of this burst (beat_size * burst_length)
